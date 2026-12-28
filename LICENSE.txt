@@ -1,0 +1,12 @@
+Copyright (c) 2026 Redouan B. All rights reserved.
+
+You may download and use this mod for free. The
+Kronos Workshop is the recommended way to install it. Downloading it from this
+GitHub page is also allowed.
+
+The full source code is included, so you can check everything yourself.
+The code is for viewing only. Reusing any part of it is not allowed without my
+knowledge and permission. Without it, do not upload the mod or parts of it
+somewhere else, and never present it as your own work.
+
+The mod is offered as it is, without any warranty.
