@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="images/last_split.gif" alt="The last split of a Totenreich run" width="800">
+  <img src="images/last_split.webp" alt="The last split of a Totenreich run" width="100%">
   <br><sub>Recorded on RNG: PATCHED</sub>
 </p>
 
