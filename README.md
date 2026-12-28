@@ -224,3 +224,5 @@ In the LiveSplit program: Edit Layout > + > Control > Scriptable Auto Splitter, 
 ## 📜 License
 
 You may use the mod for free. The full source code is included, so you can check everything yourself. The code is for viewing only. Reusing any part of it is not allowed without my knowledge and permission. See [LICENSE.txt](LICENSE.txt).
+
+<sub>Thanks to Fuzion28, who made the first timer and splits this mod grew out of.</sub>
