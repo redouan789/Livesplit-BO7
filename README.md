@@ -14,7 +14,7 @@ An in-game timer with automatic splits, records and a ghost for Black Ops 7 Zomb
 - ⏱️ **Splits on six maps:** Ashes of the Damned, Astra Malorum, Paradox Junction, Totenreich, Kowakujo and Rex Infernus. On other maps you get the timer without splits.
 - 🏆 **Real time or game time**, each with its own records.
 - 🥚 **Easter Egg, Pack-a-Punch, rounds 5 to 100 and the Rex Infernus Boss Rush.**
-- 📋 **Every active mod on screen**, but only for about 8 seconds: during the last part of the loading screen and the first moments of the match. After that your screen is clear again.
+- 📋 **Every active mod on screen** at the start of a run: small letters in the top left corner, next to the minimap. After that your screen is clear again.
 - 🎲 **RNG on REAL by default.** RNG: PATCHED is for practice and shows RNG in red.
 
 > ⚠️ Never put these files in the folder of the official Call of Duty. This mod will never touch any files of the official Call of Duty.
@@ -26,7 +26,7 @@ An in-game timer with automatic splits, records and a ghost for Black Ops 7 Zomb
 **From GitHub:**
 
 1. Close the game and the Kronos launcher.
-2. Download `Livesplit_BO7_2.0.zip` from the [releases](../../releases) and unpack the folder `redje_livesplit_bo7` to `<your game folder>\kronos\mods\`.
+2. Download `Livesplit_BO7_2.1.zip` from the [releases](../../releases) and unpack the folder `redje_livesplit_bo7` to `<your game folder>\kronos\mods\`.
 3. Turn on *Livesplit BO7 by Redouan B* in Kronos.
 
 **Both ways:**
@@ -81,7 +81,13 @@ You can change MODE until the first split. After that it counts for the next run
 
 ## 📋 Active mods on screen
 
-At the start of every match, and after START SPEEDRUN, the top of the screen names every Kronos mod that is on. It shows for about 8 seconds, during the last part of the loading screen and the first moments of the match, and then it is gone. You cannot turn this off, so everyone can see what a run was played with. Loose scripts in custom_scripts are not in the list.
+When the clock of your run starts, and again after START SPEEDRUN, a list shows next to the minimap. Every page stays for about 5 seconds, and then it is gone:
+
+1. The launcher, the version of Livesplit BO7, the timer (real time or game time) and RNG (REAL or PATCHED).
+2. Every Kronos mod that is on, with its folder and its name. More mods means more pages, so no mod is left out.
+3. How many mods are on, and the code and number of the run. The same code and number are in the bottom left corner.
+
+You cannot turn this off, so everyone can see what a run was played with. The mod cannot see loose scripts in custom_scripts, so the list says `custom_scripts: not checked`.
 
 ## 👊 When does the Pack-a-Punch split fall?
 

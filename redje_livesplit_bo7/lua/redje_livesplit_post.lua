@@ -8,6 +8,7 @@
 -- ------------------------------------------------------------------ 1 helpers
 -- The game knows many names only by their hash. CLUA of Kronos makes those.
 local kronos = rawget( _G, "CLUA" )
+local VERSION = "2.1"      -- the same as in mod.json
 local function hasher( global_name, name )
 	local f = rawget( _G, global_name ) or rawget( _G, name )
 	if f == nil and type( kronos ) == "table" then
@@ -1138,73 +1139,126 @@ local function mods_on()
 	return names, folders
 end
 
--- the first 8 seconds of a run, top centre: which mods are on. That spot is free with every HUD, and it is under the red bar.
--- It starts together with the name of the mod in the middle, so again after START SPEEDRUN
-local MODS_TICKS = 480
--- all names in rows of at most this many letters
-local function mods_rows( names, most )
-	local rows = { "Active mods: " .. names[ 1 ] }
-	for i = 2, #names do
-		local longer = rows[ #rows ] .. ", " .. names[ i ]
-		if #longer < most then
-			rows[ #rows ] = longer
-		else
-			rows[ #rows ], rows[ #rows + 1 ] = rows[ #rows ] .. ",", names[ i ]
-		end
+-- The start of a run, top left beside the minimap: which launcher, which settings and every mod that is on. Small letters
+-- without a plate, one page after another, then it is gone. It starts with the clock of the run: at the first step, when the
+-- loading screen is gone. So again after START SPEEDRUN. Every mod is always named: more mods = more pages, never "and 5 more"
+local PAGE_TICKS, PAGE_ROWS, PAGE_LETTERS = 300, 9, 116
+local PAGE_SIZE, PAGE_HIGH = 16, 22
+local CLOCKS = { GT = "GAME TIME", RT = "REAL TIME", BR = "BOSS RUSH" }
+
+-- the letters the game uses for its own technical texts, when it has them
+local function page_font()
+	local fonts = part( "FONTS" )
+	local file, none = field( field( fonts, "Dev" ), "File" ), field( field( fonts, "redje_no_such_font" ), "File" )
+	return file ~= nil and file ~= none and font_of( "Dev" ) or font_of( "TertiaryMedium", "SecondaryRegular", "PrimaryBold", "PrimaryRegular" )
+end
+-- Kronos writes its version in the corner of the screen. Only shown when that text can be read, never made up
+local function launcher_name()
+	local fine, text = pcall( dvar, "cl_watermarktext" )
+	return "Launcher: " .. ( fine and text and text:match( "Kronos v%d[%w%.%-]*" ) or "Kronos" )
+end
+-- the watermark is "CODE GT ^5#12 ^7Livesplit BO7 by Redouan B"
+local function run_facts()
+	local text = ( dvar( "ls_splice" ) or "" ):gsub( "%^%d", "" )
+	local code, clock, number = text:match( "^(%S+) (%S+) (#%d+)" )
+	return code or "?", CLOCKS[ clock ] or "?", number or ""
+end
+local function page_settings()
+	local _, clock = run_facts()
+	return { launcher_name(), "Livesplit BO7 v" .. VERSION, "TIMER: " .. clock .. "   RNG: " .. ( dvar( "ls_rngon" ) == "1" and "PATCHED" or "REAL" ) }
+end
+local function page_end( count )
+	local code, _, number = run_facts()
+	return { count > 0 and count .. ( count == 1 and " mod active" or " mods active" ) or "mods: could not be read", "custom_scripts: not checked", "identifier: " .. code .. " " .. number }
+end
+-- a row per mod: its folder and its name. What is too long goes on in the next row
+local function mods_rows()
+	local names, folders = mods_on()
+	local rows = {}
+	for i, name in ipairs( names ) do
+		local folder = tostring( folders[ i ] or "" ):gsub( "%^%d", "" ):gsub( "%c", " " )
+		rows[ i ] = folder ~= "" and "mods/" .. folder .. ": " .. name or name
 	end
-	-- one name that is wider than the screen goes on in the next row
-	local i = 1
+	table.sort( rows )
+	local count, i = #rows, 1
 	while rows[ i ] do
-		if #rows[ i ] > most then
-			table.insert( rows, i + 1, rows[ i ]:sub( most + 1 ) )
-			rows[ i ] = rows[ i ]:sub( 1, most )
+		if #rows[ i ] > PAGE_LETTERS then
+			table.insert( rows, i + 1, "  " .. rows[ i ]:sub( PAGE_LETTERS + 1 ) )
+			rows[ i ] = rows[ i ]:sub( 1, PAGE_LETTERS )
 		end
 		i = i + 1
 	end
-	return rows
+	return rows, count
 end
--- Every mod is always named, also with 30 or more. Many mods = smaller letters, so the list stays above the name in the middle.
-local MODS_SIZES = { { 20, 28, 100 }, { 17, 24, 118 }, { 14, 20, 142 }, { 12, 17, 166 } }
-local function mods_draw( parent, names )
-	local size, high, rows
-	for _, try in ipairs( MODS_SIZES ) do
-		size, high, rows = try[ 1 ], try[ 2 ], mods_rows( names, try[ 3 ] )
-		if #rows * high <= 204 then
-			break
+local function pages_make()
+	local pages, rows, count = { page_settings }, mods_rows()
+	for from = 1, #rows, PAGE_ROWS do
+		local page = {}
+		for i = from, math.min( from + PAGE_ROWS - 1, #rows ) do
+			page[ #page + 1 ] = rows[ i ]
+		end
+		pages[ #pages + 1 ] = function()
+			return page
 		end
 	end
-	corner.mods = holder( parent, 1000, 0.5, 0.5, 0, 1, -560, 560, 70, 70 + high * #rows )
-	-- a black plate behind it: the text also comes over the loading screen
-	local widest = 0
-	for _, row in ipairs( rows ) do
-		widest = math.max( widest, #row * size * .554 )
+	pages[ #pages + 1 ] = function()
+		return page_end( count )
 	end
-	box( corner.mods, 560 - widest / 2 - 16, -7, widest + 32, high * #rows + 14, 0x000000, .8 )
+	return pages
+end
+local function page_draw( parent, rows )
+	-- beside the minimap, under the red bar and above the name in the middle
+	corner.mods = holder( parent, 1000, 0, 1, 0, 1, 380, 1560, 60, 60 + PAGE_HIGH * PAGE_ROWS )
+	local font = page_font()
 	for i, row in ipairs( rows ) do
-		-- centred: the estimated width of the text
-		tell( words( corner.mods, math.max( 0, 560 - #row * size * .277 ), high * ( i - 1 ), 1120, high - 2, size, 0xffffff ), "setText", row )
+		-- a dark copy just behind it keeps it readable on a bright background
+		for _, layer in ipairs( { { 1.5, 0x000000 }, { 0, 0xe6e6e6 } } ) do
+			local el = piece( "UIStyledText", corner.mods, layer[ 2 ], layer[ 1 ], PAGE_HIGH * ( i - 1 ) + layer[ 1 ], 1178, PAGE_HIGH - 2 )
+			tell( write_with( el, font, PAGE_SIZE ), "setText", row )
+		end
 	end
+end
+-- a new screen has already thrown the old text away: then it may not be touched any more
+local function page_gone()
+	if corner.mods and screen() == corner.mods_on then
+		gone( corner.mods )
+	end
+	corner.mods, corner.mods_on = nil, nil
 end
 local function mods_step( ticks )
 	if not in_match() or ( dvar( "ls_splice" ) or "" ) == "" then
-		gone( corner.mods )
-		corner.mods, corner.mods_from = nil, nil
-	elseif corner.mods_from then
-		if corner.mods and ticks > corner.mods_from + MODS_TICKS then
-			gone( corner.mods )
-			corner.mods = nil
-		end
+		page_gone()
+		corner.mods_from, corner.pages, corner.page_text, corner.clock_was_off = nil, nil, nil, nil
+		return
+	end
+	-- after START SPEEDRUN the old run's "1" is still there while loading: first see the clock stand still
+	local running = dvar( "zm_trun" ) == "1"
+	corner.clock_was_off = corner.clock_was_off or not running
+	local parent = not corner.mods_from and running and corner.clock_was_off and screen()
+	if parent then
+		corner.mods_from, corner.pages = ticks, pages_make()
+	end
+	if not corner.pages then
+		return
+	end
+	local page = corner.pages[ math.floor( ( ticks - corner.mods_from ) / PAGE_TICKS ) + 1 ]
+	local rows = page and page() or {}
+	local text = table.concat( rows, "\n" )
+	if text == corner.page_text then
+		return
+	end
+	page_gone()
+	corner.page_text = text
+	if not page then
+		corner.pages = nil
+		return
+	end
+	parent = parent or screen()
+	if parent then
+		corner.mods_on = parent
+		page_draw( parent, rows )
 	else
-		local parent = screen()
-		if not parent then
-			return
-		end
-		corner.mods_from = ticks
-		local names = mods_on()
-		if #names > 0 then
-			table.sort( names )
-			mods_draw( parent, names )
-		end
+		corner.page_text = nil
 	end
 end
 
@@ -1358,7 +1412,7 @@ local function statsStep()
         S.statsL[7]=words(S.stats,6,4+5*24,480,22,15,0xffc800,true)
         S.statsL[8]=words(S.stats,6,4+6*24,480,22,15,0xffc800,true)
         S.statsL[9]=words(S.stats,6,4+7*24,480,22,15,0xffc800,true)
-        tell(S.statsL[6],"setText","Livesplit BO7 2.0 - by Redouan B")
+        tell(S.statsL[6],"setText","Livesplit BO7 "..VERSION.." - by Redouan B")
     end
     if S.statsMode~=mode then
         if mode=="score" then tell(S.stats,"SetAnchorsAndPosition",0,1,0,1,40,520,170,396)
@@ -1564,7 +1618,7 @@ local function rows_connect( upper, lower )
 end
 
 local function rows_choose()
-	-- a map without splits: only what works on every map. RAMPAGE INDUCER and ZOMBIE COUNTER come after these
+	-- a map without splits: only what works on every map. ZOMBIE COUNTER comes after these
 	if dvar( "redje_ls_no_splits" ) == "1" then
 		return { row_switch( "TIMER", "ls_ptimer" ), row_switch( "INFINITE GUMS", "ls_pgums" ), prFov() }, false
 	end
@@ -1641,11 +1695,6 @@ local function rows_step()
 		return
 	end
 	local list, all = rows_choose()
-	-- only when the script of that option is there
-	local rampage = dvar( "redje_rampage" )
-	if rampage == "0" or rampage == "1" then
-		list[ #list + 1 ] = row_switch( "RAMPAGE INDUCER", "redje_rampage" )
-	end
 	if dvar( "redje_ls_counter_available" ) == "1" then
 		list[ #list + 1 ] = prRoundCounter()
 	end

@@ -13,7 +13,9 @@
 
 autoexec redje_rampage_init()
 {
-    if ( !utility::iszm() )
+    // the row is not in the pause menu now, so the option is off: nothing starts, also when On was saved before
+    level.redje_rp_in_use = 0;
+    if ( !utility::iszm() || !level.redje_rp_in_use )
     {
         return;
     }
