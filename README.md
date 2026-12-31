@@ -26,7 +26,7 @@ An in-game timer with automatic splits, records and a ghost for Black Ops 7 Zomb
 **From GitHub:**
 
 1. Close the game and the Kronos launcher.
-2. Download `Livesplit_BO7_2.1.zip` from the [releases](../../releases) and unpack the folder `redje_livesplit_bo7` to `<your game folder>\kronos\mods\`.
+2. Download `Livesplit_BO7_2.1.1.zip` from the [releases](../../releases) and unpack the folder `redje_livesplit_bo7` to `<your game folder>\kronos\mods\`.
 3. Turn on *Livesplit BO7 by Redouan B* in Kronos.
 
 **Both ways:**

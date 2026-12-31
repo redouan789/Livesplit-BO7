@@ -8,7 +8,7 @@
 -- ------------------------------------------------------------------ 1 helpers
 -- The game knows many names only by their hash. CLUA of Kronos makes those.
 local kronos = rawget( _G, "CLUA" )
-local VERSION = "2.1"      -- the same as in mod.json
+local VERSION = "2.1.1"      -- the same as in mod.json
 local function hasher( global_name, name )
 	local f = rawget( _G, global_name ) or rawget( _G, name )
 	if f == nil and type( kronos ) == "table" then
@@ -1625,10 +1625,10 @@ local function rows_choose()
 	return { row_timer(), row_switch( "INFINITE GUMS", "ls_pgums" ), prMode(), prFov(), prRng() }, true
 end
 
--- GHOST is only for the easter egg and Pack-a-Punch: no row for the rounds and the boss rush
+-- No GHOST row for rounds.
 local function ghost_fits()
 	local mode = dvar( "ls_pmode" ) or ""
-	return mode ~= "br" and not mode:match( "^r%d+$" )
+	return ( mode ~= "br" or dvar( "ls_tonly_next" ) ~= "1" ) and not mode:match( "^r%d+$" )
 end
 -- MODE changed while the menu is open: takes the row out, or puts it back above START SPEEDRUN
 local function ghost_sync()

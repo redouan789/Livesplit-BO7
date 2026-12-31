@@ -895,6 +895,11 @@ function run_begin( run )
     {
         level.ls_run.first_game = gettime();
     }
+    // MODE may have changed during the five steps. Keep the original step if BR is cancelled.
+    if ( level.ls_run.run_map_key === "zm_sat_scarab_br" && !isdefined( level.ls_run.br_pause_total ) && rush_wait() )
+    {
+        level.ls_run.first_game = gettime();
+    }
     run_from_first_step( level.ls_run );
     run_attempt_check( level.ls_run );
     level thread ghost_run( level.ls_run );
@@ -949,8 +954,9 @@ function run_step( run )
                 level.ls_run.first_game = gettime();
                 run_from_first_step( level.ls_run );
                 run_attempt_check( level.ls_run );
-                live_write( level.ls_run, "running" );
+                level thread ghost_run( level.ls_run );
             }
+            live_write( level.ls_run, "running" );
             return true;
         }
         rush_break( run );
@@ -966,6 +972,10 @@ function run_step( run )
     else
     {
         run_attempt_check( run );
+        if ( istrue( run.gh_switch ) )
+        {
+            level thread ghost_run( run );
+        }
     }
     if ( run.map == "zm_sat_mantis" && !istrue( run.mini_started ) )
     {
@@ -1222,6 +1232,13 @@ function rows_new_mode( run )
         run.host iprintlnbold( "^3New mode starts with the next run (Start speedrun)" );
         return;
     }
+    // Attempt numbers can coincide. Cancel even a loader waiting for a model.
+    if ( run.mode == "br" || run.redje_mode_next == "br" )
+    {
+        ghost_stop( run );
+        run.br_pause_total = undefined;
+        run.gh_switch = 1;
+    }
     run.mode = run.redje_mode_next;
     splits_for_mode( run );
     if ( isdefined( run.att ) )
@@ -1258,6 +1275,11 @@ function rows_restart( run )
     if ( !istrue( run.timer_only ) && level.ls_timer_next != "1" )
     {
         store_keep( "restart", "1" );
+    }
+    if ( run.run_map_key === "zm_sat_scarab_br" )
+    {
+        run.br_restarting = 1;
+        ghost_stop( run );
     }
     setdvar( @"ls_exec", "map_restart " + gettime() );
     return true;
@@ -1891,6 +1913,9 @@ function runlog( sr )
         // what the log before this one did not write yet
         runlog_write( sr );
     }
+    sr.log_map = sr.run_map_key;
+    sr.br_point = undefined;
+    sr.br_point_split = undefined;
     sr.log_att = sr.att;
     sr.log_file = sr.run_map_key + "_" + sr.att;
     // the book of this log: MODE can go to the boss rush and its other book while this log still runs
@@ -1910,6 +1935,12 @@ function runlog( sr )
     runlog_add( sr, 0, "START " + sr.run_map_key + " attempt " + sr.att + " mode " + sr.mode );
     while ( sr.log_att === sr.att )
     {
+        // The next attempt does not begin until rush_wait returns.
+        if ( sr.log_map != sr.run_map_key )
+        {
+            wait 0.25;
+            continue;
+        }
         runlog_tick( sr );
         sub_list( sr );
         runlog_pos( sr );
@@ -2007,7 +2038,11 @@ function runlog_tick( sr )
 function runlog_pos( sr )
 {
     sr.log_tick++;
-    if ( isdefined( sr.log_file ) && sr.log_tick % 4 == 0 && isdefined( sr.host ) && isdefined( sr.host.origin ) )
+    if ( sr.log_map === "zm_sat_scarab_br" )
+    {
+        rush_position( sr );
+    }
+    else if ( isdefined( sr.log_file ) && sr.log_tick % 4 == 0 && isdefined( sr.host ) && isdefined( sr.host.origin ) )
     {
         o = sr.host.origin;
         sr.log_pos = sr.log_pos + int( ( run_now( sr ) - sr.start ) / 100 ) + "," + int( o[ 0 ] ) + "," + int( o[ 1 ] ) + "," + int( o[ 2 ] ) + ";";
@@ -2022,6 +2057,34 @@ function runlog_pos( sr )
     {
         runlog_write( sr );
     }
+}
+
+// BR only: milliseconds on the split clock, x, y, z, boss index.
+// Include the first point after every hold, even for adjacent arenas.
+function rush_position( sr )
+{
+    if ( !rush_ghost_live( sr ) || isdefined( sr.br_pause_start ) || !isdefined( sr.host.origin ) )
+    {
+        return;
+    }
+    first = !( sr.br_point_split === sr.index );
+    if ( !first && sr.log_tick % 4 != 0 )
+    {
+        return;
+    }
+    ms = run_clock() - sr.start;
+    if ( first )
+    {
+        ms = sr.index > 0 ? sr.times[ sr.index - 1 ] : 0;
+    }
+    if ( !first && ms <= sr.br_point )
+    {
+        return;
+    }
+    sr.br_point = ms;
+    sr.br_point_split = sr.index;
+    o = sr.host.origin;
+    sr.log_pos = sr.log_pos + ms + "," + int( o[ 0 ] ) + "," + int( o[ 1 ] ) + "," + int( o[ 2 ] ) + "," + sr.index + ";";
 }
 
 // the route since the last part becomes the next part
@@ -2599,15 +2662,38 @@ function stats_finish( sr, final_ms )
 // Pause menu row GHOST: "1" PB = your PB run;
 // "3" GOLD = your best segments: each segment walked by the run that set it, one after the other (sum of best);
 // "2" FRIEND = a friend's run (his run log for this map as kronos\livesplit_bo7_friend\<map>.json); "0" off.
-// Only for the easter egg and Pack-a-Punch: no ghost for the rounds and the boss rush.
 function ghost_has( sr )
 {
-    return !istrue( sr.counts_rounds ) && !( sr.run_map_key === "zm_sat_scarab_br" );
+    return !istrue( sr.counts_rounds );
+}
+
+function ghost_stop( sr )
+{
+    level notify( #"redje_ls_ghost_stop" );
+    if ( isdefined( sr.ghost ) )
+    {
+        sr.ghost delete();
+        sr.ghost = undefined;
+    }
+}
+
+function rush_ghost_live( sr )
+{
+    return isdefined( sr.start ) && isdefined( sr.br_pause_total ) && sr.index < sr.flags.size
+        && !istrue( sr.br_timing_aborted ) && !istrue( sr.br_restarting ) && !istrue( level.gameended )
+        && player_playing( sr.host );
 }
 
 function ghost_run( sr )
 {
     level endon( #"game_ended" );
+    level endon( #"redje_ls_ghost_stop" );
+    sr.gh_switch = undefined;
+    sr.gh_br = sr.run_map_key === "zm_sat_scarab_br";
+    if ( sr.gh_br && !rush_ghost_live( sr ) )
+    {
+        return;
+    }
     sr.gh_mode = getdvar( @"ls_pghost" );
     if ( !isdefined( sr.pb_key ) || !ghost_has( sr ) || !( sr.gh_mode === "1" || sr.gh_mode === "2" || sr.gh_mode === "3" ) )
     {
@@ -2619,7 +2705,7 @@ function ghost_run( sr )
     sr.gh_seg_end = [];
     if ( sr.gh_mode == "2" )
     {
-        sr.gh_r = ghost_load( "livesplit_bo7_friend", sr.map );
+        sr.gh_r = ghost_load( "livesplit_bo7_friend", sr.gh_br ? sr.run_map_key : sr.map, sr.gh_br );
         if ( !isdefined( sr.gh_r ) )
         {
             return;
@@ -2633,7 +2719,7 @@ function ghost_run( sr )
         {
             return;
         }
-        sr.gh_r = ghost_load( sr.book + "_ghost", sr.run_map_key + "_" + sr.gh_att );
+        sr.gh_r = ghost_load( sr.book + "_ghost", sr.run_map_key + "_" + sr.gh_att, sr.gh_br );
         if ( !isdefined( sr.gh_r ) )
         {
             return;
@@ -2664,7 +2750,7 @@ function ghost_run( sr )
             sr.gh_key = "a" + sr.gh_ga[ sr.gh_s ];
             if ( !isdefined( sr.gh_byatt[ sr.gh_key ] ) )
             {
-                sr.gh_r = ghost_load( sr.book + "_ghost", sr.run_map_key + "_" + sr.gh_ga[ sr.gh_s ] );
+                sr.gh_r = ghost_load( sr.book + "_ghost", sr.run_map_key + "_" + sr.gh_ga[ sr.gh_s ], sr.gh_br );
                 if ( !isdefined( sr.gh_r ) )
                 {
                     // no route for this segment: the ghost waits out that segment hidden
@@ -2684,15 +2770,40 @@ function ghost_run( sr )
     {
         return;
     }
-    // the ghost looks like a zombie: the model of the first zombie that is alive (none yet at the start: wait)
+    if ( sr.gh_br )
+    {
+        sr.gh_any = 0;
+        foreach ( route in sr.gh_runs )
+        {
+            if ( !istrue( route.missing ) )
+            {
+                sr.gh_any = 1;
+            }
+        }
+        if ( !sr.gh_any )
+        {
+            return;
+        }
+    }
+    // Boss Rush waits for a live, ordinary zombie throughout the active run.
     sr.gh_att_wait = 0;
     sr.gh_model = undefined;
-    while ( !isdefined( sr.gh_model ) && sr.gh_att_wait < 1200 )
+    while ( !isdefined( sr.gh_model ) && ( sr.gh_br || sr.gh_att_wait < 1200 ) )
     {
+        if ( sr.gh_br && !rush_ghost_live( sr ) )
+        {
+            return;
+        }
         foreach ( gh_ai in getaiarray() )
         {
             if ( !isdefined( sr.gh_model ) && isdefined( gh_ai ) && isalive( gh_ai ) && isdefined( gh_ai.model ) && !istrue( gh_ai.isboss ) )
             {
+                // isboss can be absent on bosses. Unknown classes must never supply a Boss Rush model.
+                if ( sr.gh_br && !( gh_ai.type === "zombie" && gh_ai.aicategory === "normal"
+                    && gh_ai.subclass === "zombie_base" && gh_ai.model != "" ) )
+                {
+                    continue;
+                }
                 sr.gh_model = gh_ai.model;
             }
         }
@@ -2705,6 +2816,17 @@ function ghost_run( sr )
     if ( !isdefined( sr.gh_model ) )
     {
         return;
+    }
+    if ( sr.gh_br )
+    {
+        while ( isdefined( sr.br_pause_start ) && rush_ghost_live( sr ) )
+        {
+            waitframe();
+        }
+        if ( !rush_ghost_live( sr ) )
+        {
+            return;
+        }
     }
     sr.gh_spawnpos = sr.host.origin;
     foreach ( gh_run in sr.gh_runs )
@@ -2723,6 +2845,10 @@ function ghost_run( sr )
     sr.gh_att_run = sr.att;
     while ( sr.gh_att_run === sr.att && sr.index < sr.flags.size && isdefined( sr.ghost ) )
     {
+        if ( sr.gh_br && !rush_ghost_live( sr ) )
+        {
+            break;
+        }
         // MODE can still change in the pause menu before the first split
         if ( getdvar( @"ls_pghost" ) == "0" || !ghost_has( sr ) )
         {
@@ -2730,8 +2856,13 @@ function ghost_run( sr )
         }
         else
         {
+            if ( sr.gh_br && isdefined( sr.br_pause_start ) )
+            {
+                waitframe();
+                continue;
+            }
             sr.ghost show();
-            sr.gh_now = run_now( sr ) - sr.start;
+            sr.gh_now = ( sr.gh_br ? run_clock() : run_now( sr ) ) - sr.start;
             sr.gh_run = sr.gh_runs[ 0 ];
             sr.gh_tt = sr.gh_now;
             if ( sr.gh_seg_end.size > 0 )
@@ -2762,7 +2893,14 @@ function ghost_run( sr )
                 ghost_step( sr, sr.gh_run, sr.gh_tt );
             }
         }
-        wait 0.25;
+        if ( sr.gh_br )
+        {
+            waitframe();
+        }
+        else
+        {
+            wait 0.25;
+        }
     }
     if ( isdefined( sr.ghost ) )
     {
@@ -2771,7 +2909,7 @@ function ghost_run( sr )
 }
 
 // one run log -> struct with .t (ms) and .p (positions), or undefined
-function ghost_load( store, file )
+function ghost_load( store, file, br )
 {
     run = spawnstruct();
     // a file that is not there leaves the one before it in the memory of the store
@@ -2780,6 +2918,15 @@ function ghost_load( store, file )
         return undefined;
     }
     run.cnt = nengine_store_get( store, "pcount" );
+    if ( br )
+    {
+        if ( !isstring( run.cnt ) || run.cnt.size == 0 || run.cnt.size > 4 || !( ( "" + int( run.cnt ) ) === run.cnt ) || int( run.cnt ) > 1000 )
+        {
+            return undefined;
+        }
+        run.arena = [];
+        run.n = 0;
+    }
     if ( !isdefined( run.cnt ) || run.cnt == "" )
     {
         return undefined;
@@ -2790,6 +2937,10 @@ function ghost_load( store, file )
     for ( run.c = 1; run.c <= int( run.cnt ); run.c++ )
     {
         run.chunk = nengine_store_get( store, "p" + ( 1000 + run.c ) );
+        if ( br && ( !isstring( run.chunk ) || run.chunk.size == 0 || run.chunk.size > 2048 ) )
+        {
+            return undefined;
+        }
         if ( !isdefined( run.chunk ) )
         {
             continue;
@@ -2798,7 +2949,14 @@ function ghost_load( store, file )
         for ( run.i = 0; run.i < run.pts.size; run.i++ )
         {
             run.v = strtok( run.pts[ run.i ], "," );
-            if ( run.v.size == 4 )
+            if ( br )
+            {
+                if ( !rush_point_read( run ) )
+                {
+                    return undefined;
+                }
+            }
+            else if ( run.v.size == 4 )
             {
                 run.t[ run.t.size ] = int( run.v[ 0 ] ) * 100;
                 run.p[ run.p.size ] = ( float( run.v[ 1 ] ), float( run.v[ 2 ] ), float( run.v[ 3 ] ) );
@@ -2809,11 +2967,63 @@ function ghost_load( store, file )
             waitframe();
         }
     }
-    if ( run.t.size < 2 )
+    if ( !br )
+    {
+        run.n = run.t.size;
+    }
+    if ( run.n < 2 )
     {
         return undefined;
     }
     return run;
+}
+
+// BR never accepts the four-column EE format, including a renamed FRIEND file.
+function rush_point_read( run )
+{
+    if ( run.v.size != 5 )
+    {
+        return false;
+    }
+    foreach ( field in run.v )
+    {
+        if ( field.size > 9 || !( ( "" + int( field ) ) === field ) )
+        {
+            return false;
+        }
+    }
+    ms = int( run.v[ 0 ] );
+    arena = int( run.v[ 4 ] );
+    n = run.n;
+    if ( arena < 0 || arena > 5 || ms < 0 || ( n == 0 && ( ms != 0 || arena != 0 ) ) )
+    {
+        return false;
+    }
+    // A kill may be confirmed seconds after the bar vanished. The next arena
+    // starts at the committed split. Discard provisional points past that time.
+    if ( n > 0 && arena == run.arena[ n - 1 ] + 1 )
+    {
+        while ( n > 1 && run.arena[ n - 2 ] == arena - 1 && run.t[ n - 1 ] >= ms )
+        {
+            n--;
+        }
+    }
+    if ( n > 0 && ( ms <= run.t[ n - 1 ] || arena < run.arena[ n - 1 ] || arena > run.arena[ n - 1 ] + 1 ) )
+    {
+        return false;
+    }
+    for ( i = 1; i <= 3; i++ )
+    {
+        if ( int( run.v[ i ] ) < -131072 || int( run.v[ i ] ) > 131072 )
+        {
+            return false;
+        }
+    }
+    run.t[ n ] = ms;
+    run.n = n + 1;
+    run.arena[ n ] = arena;
+    run.p[ n ] = ( float( run.v[ 1 ] ), float( run.v[ 2 ] ), float( run.v[ 3 ] ) );
+    return true;
 }
 
 // put the ghost where the run was at time tt (ms), between the two logged points around it
@@ -2823,7 +3033,7 @@ function ghost_step( sr, run, tt )
     {
         run.j = 0;
     }
-    while ( run.j < run.t.size - 2 && run.t[ run.j + 1 ] <= tt )
+    while ( run.j < run.n - 2 && run.t[ run.j + 1 ] <= tt )
     {
         run.j++;
     }
@@ -2843,11 +3053,23 @@ function ghost_step( sr, run, tt )
     {
         sr.gh_f = 1;
     }
+    // Never interpolate across a break or a teleport within a fight (including vertical jumps).
+    if ( sr.gh_br && ( run.arena[ run.j ] != run.arena[ run.j + 1 ] || distance( sr.gh_a, sr.gh_b ) > 512 ) )
+    {
+        sr.ghost.origin = tt < run.t[ run.j + 1 ] ? sr.gh_a : sr.gh_b;
+        return;
+    }
     sr.gh_pos = sr.gh_a + ( sr.gh_b - sr.gh_a ) * sr.gh_f;
     if ( distance2d( sr.gh_a, sr.gh_b ) > 8 )
     {
         sr.gh_ang = vectortoangles( sr.gh_b - sr.gh_a );
         sr.ghost.angles = ( 0, sr.gh_ang[ 1 ], 0 );
+    }
+    if ( sr.gh_br )
+    {
+        // No move left running over a hold, a GOLD change or a jump.
+        sr.ghost.origin = sr.gh_pos;
+        return;
     }
     sr.ghost moveto( sr.gh_pos, 0.25 );
 }
@@ -2888,11 +3110,20 @@ function gold_track( sr, i )
 // copy this run's route (p1001.. from the run log) to kronos\livesplit_bo7_ghost\<map>_<attempt>.json for the ghost
 function ghost_save( sr )
 {
+    // All BR golds and the PB are committed together, so one route write suffices.
+    if ( sr.run_map_key === "zm_sat_scarab_br" && ( istrue( sr.br_saved ) || !rush_can_save( sr ) ) )
+    {
+        return;
+    }
     if ( !ghost_has( sr ) )
     {
         return;
     }
     if ( !isdefined( sr.log_file ) )
+    {
+        return;
+    }
+    if ( sr.log_map != sr.run_map_key )
     {
         return;
     }
@@ -2904,7 +3135,11 @@ function ghost_save( sr )
     }
     if ( sr.log_kept > 0 )
     {
-        nengine_store_load( sr.log_book, sr.log_file );
+        loaded = nengine_store_load( sr.log_book, sr.log_file );
+        if ( sr.run_map_key === "zm_sat_scarab_br" && !istrue( loaded ) )
+        {
+            return;
+        }
     }
     nengine_store_load( sr.book + "_ghost", sr.run_map_key + "_" + sr.att );
     for ( sr.gs_c = 0; sr.gs_c < sr.gs_cnt; sr.gs_c++ )
@@ -2918,6 +3153,10 @@ function ghost_save( sr )
         {
             sr.gs_v = sr.log_route[ sr.gs_c - sr.log_kept ];
         }
+        if ( sr.run_map_key === "zm_sat_scarab_br" && !isstring( sr.gs_v ) )
+        {
+            return;
+        }
         if ( isdefined( sr.gs_v ) )
         {
             nengine_store_set( sr.book + "_ghost", "p" + ( 1001 + sr.gs_c ), sr.gs_v );
@@ -2925,6 +3164,10 @@ function ghost_save( sr )
     }
     nengine_store_set( sr.book + "_ghost", "pcount", "" + sr.gs_cnt );
     nengine_store_save( sr.book + "_ghost", sr.run_map_key + "_" + sr.att );
+    if ( sr.run_map_key === "zm_sat_scarab_br" )
+    {
+        sr.br_saved = 1;
+    }
 }
 
 // ---------------------------------------------------------------- average segments (run prediction)
